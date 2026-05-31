@@ -65,7 +65,7 @@ public class ajaxServlet extends HttpServlet {
 
         String bankCode = "NCB";
         String vnp_TxnRef = req.getParameter("orderId");
-        String vnp_IpAddr = "192.168.0.42";
+        String vnp_IpAddr = Config.getIpAddress(req);
         String vnp_TmnCode = Config.vnp_TmnCode;
 
         Map<String, String> vnp_Params = new HashMap<>();

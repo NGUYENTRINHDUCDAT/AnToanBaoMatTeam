@@ -23,58 +23,83 @@ public class Login extends HttpServlet {
     }
 
 
+
+
+    @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
+
         response.setContentType("text/html;charset=UTF-8");
         request.setCharacterEncoding("UTF-8");
+
         String action = request.getParameter("action");
-        if (action == null) {
-            action = "";
-        }
-        if (action.equals("loginFacebook")) {
+        if (action == null) action = "";
+
+        if ("loginFacebook".equals(action)) {
             loginFacebook(request, response);
+            return;
+        }
+
+        String username = request.getParameter("username");
+        String password = request.getParameter("password");
+
+        // Giữ nguyên theo cách bạn đang làm hiện tại (hash rồi so trong DB)
+        String hashedPassword = PasswordUtils.hashPassword(password);
+
+        boolean loginSuccess = new UserDAO().loginUser(username, hashedPassword);
+
+        if (!loginSuccess) {
+            handleLoginFailure(response, request, "Tài khoản chưa được kích hoạt ");
+            return;
+        }
+
+        // Lấy user sau khi login OK
+        User user = UserDAO.getUserInfo(username);
+        if (user == null) {
+            response.sendRedirect("login.jsp");
+            return;
+        }
+
+        // Redirect theo role
+        if (user.getRoleId() == 2) {
+            // USER
+            handleUserLoginSuccess(request, response, user, "index.jsp");
+        } else if (user.getRoleId() == 1) {
+            // ADMIN
+            handleUserLoginSuccess(request, response, user, request.getContextPath() + "/pageAdminController");
         } else {
-            String username = request.getParameter("username");
-            String password = request.getParameter("password");
-
-            String hashedPassword = PasswordUtils.hashPassword(password);
-
-            boolean loginSuccess = new UserDAO().loginUser(username, hashedPassword);
-            if (loginSuccess) {
-                HttpSession session = request.getSession();
-                User user = UserDAO.getUserInfo(username);
-
-                if (user != null && user.getRoleId() == 2) {
-                    //user
-                    UserDAO userDAO = new UserDAO();
-                    handleUserLoginSuccess(response, session, user, "index.jsp");
-                } else if (user != null && user.getRoleId() == 1) {
-                    //admin
-                    request.getSession().setAttribute("user", user);
-
-                    handleUserLoginSuccess(response, session, user, "/ProjectLTW_war/pageAdminController");
-
-                } else {
-                    //  không có quyền hoặc thông tin không hợp lệ
-                    response.sendRedirect("login.jsp");
-                }
-            } else {
-                // Đăng nhập thất bại
-                handleLoginFailure(response, request, "Tài khoản chưa được kích hoạt ");
-
-            }
+            // Không có quyền / role lạ
+            response.sendRedirect("login.jsp");
         }
     }
 
+    private void handleUserLoginSuccess(HttpServletRequest request,
+                                        HttpServletResponse response,
+                                        User user,
+                                        String redirectPage) throws IOException {
 
-    private void handleUserLoginSuccess(HttpServletResponse response, HttpSession session, User user, String redirectPage)
-            throws IOException {
+        // 1) Chống session fixation: hủy session cũ
+        HttpSession old = request.getSession(false);
+        if (old != null) old.invalidate();
+
+        // 2) Tạo session mới
+        HttpSession session = request.getSession(true);
+        session.setMaxInactiveInterval(15 * 60); // 15 phút
+
+        // 3) Lưu session (giữ "user" để code cũ của bạn không bị vỡ)
         session.setAttribute("user", user);
-        UserID.setUserID(user.getId());
-        String name = UserDAO.getUserName(user.getUserName());
-        session.setAttribute("name", name);
+        session.setAttribute("roleId", user.getRoleId());
+        session.setAttribute("userId", user.getId());
+
+        // 4) Tránh gọi UserDAO.getUserName() vì hàm đó của bạn đang return null
+        session.setAttribute("name", user.getFullName());
+
+        // 5) BỎ dùng static/global (rất nguy hiểm khi nhiều user)
+        // UserID.setUserID(user.getId());
+
         response.sendRedirect(redirectPage);
     }
+
 
     private void handleLoginFailure(HttpServletResponse response, HttpServletRequest request, String errorMessage) throws IOException {
         HttpSession session = request.getSession();
